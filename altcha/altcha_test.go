@@ -316,6 +316,27 @@ func TestForgedPayloads(t *testing.T) {
 	}
 }
 
+// fullStore is a store that is always at its bound.
+type fullStore struct{}
+
+func (fullStore) MarkUsed(context.Context, string, time.Time) (bool, error) {
+	return false, altcha.ErrStoreFull
+}
+
+func TestStoreFullIsDistinct(t *testing.T) {
+	svc, err := altcha.New(altcha.Config{HMACKey: testKey, Cost: 1}, fullStore{})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	err = svc.Verify(t.Context(), encode(t, issueSolved(t, svc)))
+	if !errors.Is(err, altcha.ErrStoreFull) {
+		t.Fatalf("Verify = %v, want ErrStoreFull", err)
+	}
+	if errors.Is(err, altcha.ErrInvalid) || errors.Is(err, altcha.ErrReplayed) {
+		t.Fatalf("ErrStoreFull must not match ErrInvalid or ErrReplayed: %v", err)
+	}
+}
+
 func TestUnsolvedRefused(t *testing.T) {
 	svc, store := newService(t, altcha.Config{})
 	p := issueSolved(t, svc)

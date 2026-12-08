@@ -108,6 +108,9 @@ func New(cfg Config, store ReplayStore) (*Service, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	if c, ok := store.(interface{ setClock(func() time.Time) }); ok {
+		c.setClock(cfg.Now)
+	}
 	return &Service{cfg: cfg, store: store}, nil
 }
 
