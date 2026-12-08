@@ -26,9 +26,10 @@ const (
 	vectorPath = "testdata/vector.json"
 	// vectorExpiry is Unix time 2100-01-01T00:00:00Z, so a stored vector
 	// stays unexpired for as long as anyone will run it.
-	vectorExpiry = 4102444800
-	vectorCost   = 5000
+	vectorExpiry int64 = 4102444800
 )
+
+const vectorCost = 5000
 
 // vectorNow is the issue time of the vector's challenge.
 func vectorNow() time.Time {
@@ -53,8 +54,8 @@ type refSolution struct {
 
 // referenceSolve is a clean-room client: it uses only the standard library
 // and the wire format as documented. It parses the challenge into untyped
-// maps and serialises them again, so key order and number formatting differ
-// from what the server sent.
+// maps and serialises them again, so key order differs from what the server
+// sent.
 func referenceSolve(t *testing.T, challengeJSON []byte) refSolution {
 	t.Helper()
 	var ch map[string]any

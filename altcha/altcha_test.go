@@ -83,7 +83,7 @@ func (s *clockedStore) MarkUsed(_ context.Context, sig string, exp time.Time) (b
 
 // newService returns a Service over a fresh countingStore. An unset HMACKey
 // becomes testKey and an unset Cost becomes 1, so challenges solve fast.
-func newService(t *testing.T, cfg altcha.Config) (*altcha.Service, *countingStore) {
+func newService(t testing.TB, cfg altcha.Config) (*altcha.Service, *countingStore) {
 	t.Helper()
 	if cfg.HMACKey == "" {
 		cfg.HMACKey = testKey
@@ -99,7 +99,7 @@ func newService(t *testing.T, cfg altcha.Config) (*altcha.Service, *countingStor
 	return svc, store
 }
 
-func issue(t *testing.T, svc *altcha.Service) altcha.Challenge {
+func issue(t testing.TB, svc *altcha.Service) altcha.Challenge {
 	t.Helper()
 	ch, err := svc.NewChallenge()
 	if err != nil {
@@ -109,7 +109,7 @@ func issue(t *testing.T, svc *altcha.Service) altcha.Challenge {
 }
 
 // solve brute-forces ch the way a client does.
-func solve(t *testing.T, ch altcha.Challenge) lib.Solution {
+func solve(t testing.TB, ch altcha.Challenge) lib.Solution {
 	t.Helper()
 	sol, err := lib.SolveChallenge(lib.SolveChallengeOptions{
 		Challenge: ch,
@@ -126,13 +126,13 @@ func solve(t *testing.T, ch altcha.Challenge) lib.Solution {
 }
 
 // issueSolved issues a challenge from svc and solves it.
-func issueSolved(t *testing.T, svc *altcha.Service) lib.Payload {
+func issueSolved(t testing.TB, svc *altcha.Service) lib.Payload {
 	t.Helper()
 	ch := issue(t, svc)
 	return lib.Payload{Challenge: ch, Solution: solve(t, ch)}
 }
 
-func marshal(t *testing.T, v any) []byte {
+func marshal(t testing.TB, v any) []byte {
 	t.Helper()
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -142,7 +142,7 @@ func marshal(t *testing.T, v any) []byte {
 }
 
 // encode serialises v as JSON in padded standard base64, as btoa does.
-func encode(t *testing.T, v any) string {
+func encode(t testing.TB, v any) string {
 	t.Helper()
 	return base64.StdEncoding.EncodeToString(marshal(t, v))
 }
@@ -156,7 +156,7 @@ func solved(t *testing.T, svc *altcha.Service) (payload string, ch altcha.Challe
 
 // withSolution returns the payload for ch with solutionJSON as its solution,
 // for values lib.Solution cannot hold.
-func withSolution(t *testing.T, ch altcha.Challenge, solutionJSON string) string {
+func withSolution(t testing.TB, ch altcha.Challenge, solutionJSON string) string {
 	t.Helper()
 	return encode(t, map[string]json.RawMessage{
 		"challenge": marshal(t, ch),
@@ -167,7 +167,7 @@ func withSolution(t *testing.T, ch altcha.Challenge, solutionJSON string) string
 // padded returns p's payload with its JSON padded by trailing spaces (still
 // valid JSON) so that the padded base64 is exactly size characters, a
 // multiple of 4.
-func padded(t *testing.T, p lib.Payload, size int) string {
+func padded(t testing.TB, p lib.Payload, size int) string {
 	t.Helper()
 	raw := marshal(t, p)
 	n := size / 4 * 3
@@ -355,9 +355,10 @@ func TestBadAttemptDoesNotSpend(t *testing.T) {
 	}
 }
 
-func TestMalformedPayloads(t *testing.T) {
-	svc, store := newService(t, altcha.Config{})
-	p := issueSolved(t, svc)
+// malformedPayloads lists payloads Verify must refuse with ErrInvalid, built
+// around the solved payload p.
+func malformedPayloads(t testing.TB, p lib.Payload) []struct{ name, payload string } {
+	t.Helper()
 	counter := func(n int64) string {
 		return withSolution(t, p.Challenge, fmt.Sprintf(`{"counter":%d,"derivedKey":%q}`, n, p.Solution.DerivedKey))
 	}
@@ -365,7 +366,7 @@ func TestMalformedPayloads(t *testing.T) {
 	upper.Solution.DerivedKey = strings.ToUpper(p.Solution.DerivedKey)
 	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 
-	cases := []struct{ name, payload string }{
+	return []struct{ name, payload string }{
 		{"empty", ""},
 		{"not base64", "!!!"},
 		{"empty object", b64("{}")},
@@ -382,9 +383,33 @@ func TestMalformedPayloads(t *testing.T) {
 		{"MaxPayloadBytes+1 characters", strings.Repeat("A", altcha.MaxPayloadBytes+1)},
 		{"solved, padded past MaxPayloadBytes", padded(t, p, altcha.MaxPayloadBytes+4)},
 	}
-	for _, c := range cases {
+}
+
+func TestMalformedPayloads(t *testing.T) {
+	svc, store := newService(t, altcha.Config{})
+	for _, c := range malformedPayloads(t, issueSolved(t, svc)) {
 		t.Run(c.name, func(t *testing.T) { wantRefused(t, svc, store, c.payload) })
 	}
+}
+
+// FuzzVerify checks that no payload makes Verify panic and that a payload it
+// refuses as ErrInvalid never reaches the store.
+func FuzzVerify(f *testing.F) {
+	svc, store := newService(f, altcha.Config{})
+	p := issueSolved(f, svc)
+	for _, c := range malformedPayloads(f, p) {
+		f.Add(c.payload)
+	}
+	f.Add(encode(f, p))
+	f.Fuzz(func(t *testing.T, payload string) {
+		before := store.calls.Load()
+		err := svc.Verify(t.Context(), payload)
+		if errors.Is(err, altcha.ErrInvalid) {
+			if n := store.calls.Load() - before; n != 0 {
+				t.Errorf("Verify refused the payload as ErrInvalid but called the store %d times", n)
+			}
+		}
+	})
 }
 
 func TestPayloadAtSizeCapVerifies(t *testing.T) {
