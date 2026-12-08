@@ -32,7 +32,9 @@ var ErrStoreFull = errors.New("altcha: replay store full")
 //
 // Entries age on the clock of the Service the store is given to New, so one
 // MemoryStore serves one Service; used on its own it follows time.Now. The
-// store forgets everything on restart, so pair it with a per-process
+// store's expiry follows that clock: if it steps back after a spent signature
+// was swept, the signature verifies as fresh again, so a caller that injects a
+// clock must keep it monotonic. The store forgets everything on restart, so pair it with a per-process
 // RandomKey. It knows nothing of other processes: with more than one replica
 // use a shared store.
 type MemoryStore struct {

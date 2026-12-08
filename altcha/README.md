@@ -64,7 +64,9 @@ default:
 `altcha.NewMemoryStore` is a bounded, in-memory `ReplayStore` for one process.
 It holds at most `altcha.DefaultMaxEntries` (100000) spends, sweeps expired ones
 on use, is safe for concurrent use, and ages entries on `Config.Now`, so one
-store serves one `Service`. It forgets on restart (see "Restarts and keys") and
+store serves one `Service`. Expiry follows that clock: if it steps back after a
+spent signature was swept, the signature verifies as fresh again, so a caller
+that injects a clock must keep it monotonic. It forgets on restart (see "Restarts and keys") and
 knows nothing of other processes.
 
 At the bound `MarkUsed` returns `altcha.ErrStoreFull` and `Verify` wraps it: the
