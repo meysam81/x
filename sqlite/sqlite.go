@@ -25,6 +25,44 @@
 //     compares it exactly); journal mode, synchronous and tx lock are not.
 //     WithMode and WithJournalMode take effect on every connection.
 //   - WithConnMaxLifetime, WithConnMaxIdleTime, WithConnMaxOpen: pool limits.
+//
+// # Upgrading and operating
+//
+// WAL really applies. Earlier releases never applied the journal mode they
+// claimed (the DSN keys were unknown to both drivers), so existing databases
+// are in rollback-journal mode. The first open after upgrading converts the
+// file to WAL, and the setting is persistent in the file.
+// WithJournalMode("delete") opts out.
+//
+// A plain file copy is no longer a complete backup. In WAL mode committed data
+// may live in the -wal file until a checkpoint. Back up with VACUUM INTO, the
+// SQLite online backup (.backup), or copy the .db, -wal and -shm files together
+// while no process has the database open. Downgrading leaves -wal and -shm
+// files beside the database.
+//
+// Transactions are deferred by default. A transaction that reads, then writes,
+// fails at once with SQLITE_BUSY when another connection has written since its
+// first read; the busy timeout is not consulted. Under 4 writers, 6 readers and
+// one long reader for 30 s, about 79% of write attempts failed with the cgo
+// driver and about 99% with the pure-Go driver. Start such transactions with
+// WithTxLock("immediate"), or write in one statement.
+//
+// WithTxLock("immediate") differs by driver. On the cgo driver
+// (mattn/go-sqlite3) a read-only transaction also takes the write lock, so a
+// long read transaction starves every writer; on the pure-Go driver
+// (modernc.org/sqlite) it does not. Under immediate, read outside a transaction
+// or keep read transactions short.
+//
+// ":memory:" lives in one connection. The pool closes a connection idle for
+// 60 s (WithConnMaxIdleTime, in seconds) or older than 600 s
+// (WithConnMaxLifetime, in seconds), and the database goes with it; with
+// WithConnMaxOpen above 1 each connection has its own empty database. For an
+// in-memory database set both durations to 0 (unlimited) and keep one
+// connection. "file::memory:?cache=shared" is refused.
+//
+// Also true now: the default busy timeout is 5 s under both drivers (the
+// pure-Go build used 0), foreign keys stay off unless WithForeignKeys(true),
+// and "file:" paths are refused.
 package sqlite
 
 import (
@@ -90,7 +128,8 @@ func WithMode(mode string) func(*connectionOption) {
 
 // WithJournalMode sets PRAGMA journal_mode: delete, truncate, persist, memory,
 // wal or off (case-insensitive). An empty string leaves SQLite's default
-// (delete) instead of the WAL default of writable file databases.
+// (delete) instead of the WAL default of writable file databases. A database
+// in another mode is converted to WAL on its first open unless this opts out.
 func WithJournalMode(journalMode string) func(*connectionOption) {
 	return func(opt *connectionOption) {
 		opt.journalMode = journalMode
@@ -121,7 +160,9 @@ func WithSynchronous(mode string) func(*connectionOption) {
 }
 
 // WithTxLock sets the transaction lock behaviour of BEGIN:
-// deferred, immediate or exclusive.
+// deferred, immediate or exclusive. The package documentation explains why a
+// read-then-write transaction wants immediate, and how the cgo and pure-Go
+// drivers differ under it.
 func WithTxLock(mode string) func(*connectionOption) {
 	return func(opt *connectionOption) {
 		opt.txLock = mode
