@@ -48,6 +48,12 @@ jobs:
       - name: Go test
         working-directory: ${{ matrix.module }}
         run: go test ./...
+      - name: Go test (CGO disabled)
+        if: matrix.module == 'sqlite'
+        working-directory: ${{ matrix.module }}
+        env:
+          CGO_ENABLED: "0"
+        run: go test ./...
 
   release-please:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
