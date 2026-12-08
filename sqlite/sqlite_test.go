@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -171,6 +172,77 @@ func TestInvalidValues(t *testing.T) {
 				t.Errorf("file created despite invalid option (stat err %v)", err)
 			}
 		})
+	}
+}
+
+func TestFileURIRefused(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for _, p := range []string{"file:app.db", "FILE:app.db", "file::memory:"} {
+		if db, err := NewDB(context.Background(), p); err == nil {
+			closeOrFail(t, db)
+			t.Errorf("NewDB(%q) accepted a file: path", p)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("files created: %v", entries)
+	}
+}
+
+func TestModeRwMissingFileFails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.db")
+	if db, err := NewDB(context.Background(), path, WithMode("rw")); err == nil {
+		closeOrFail(t, db)
+		t.Fatal("opened a missing file with mode rw")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("file created for mode rw (stat err %v)", err)
+	}
+}
+
+func TestModeRwExistingFileOpens(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.db")
+	openAt(t, path)
+	db := openAt(t, path, WithMode("rw"))
+	if _, err := db.Exec("CREATE TABLE t (id INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestModeMemoryWithPathCreatesNoFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.db")
+	db := openAt(t, path, WithMode("memory"))
+	if err := db.Ping(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("file created for mode memory (stat err %v)", err)
+	}
+}
+
+func TestBusyTimeoutBounds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.db")
+	if db, err := NewDB(context.Background(), path, WithBusyTimeout(math.MaxInt64)); err == nil {
+		closeOrFail(t, db)
+		t.Error("accepted a busy timeout above MaxInt32 ms")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("file created despite invalid timeout (stat err %v)", err)
+	}
+	db := openTemp(t, WithBusyTimeout(500*time.Microsecond))
+	if got := pragma(t, db, "busy_timeout"); got != "1" {
+		t.Errorf("busy_timeout = %q, want 1", got)
+	}
+}
+
+func TestJournalModeEmptyLeavesDefault(t *testing.T) {
+	db := openTemp(t, WithJournalMode(""))
+	if got := pragma(t, db, "journal_mode"); got != "delete" {
+		t.Errorf("journal_mode = %q, want delete", got)
 	}
 }
 

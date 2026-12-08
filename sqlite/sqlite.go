@@ -2,19 +2,28 @@
 // It uses mattn/go-sqlite3 when CGO is enabled, or modernc.org/sqlite as a pure-Go
 // fallback, selected automatically via build tags.
 //
+// NewDB accepts a plain filesystem path or ":memory:". A "file:" URI is
+// refused (the factory builds the URI itself); a database path never starts
+// with "file:".
+//
 // Every option below is applied to each pooled connection, under both drivers:
 //
 //   - WithJournalMode: default "wal" for writable files, unset for ":memory:"
 //     and mode "ro"; "" leaves the SQLite default. One of delete, truncate, persist, memory, wal, off.
-//   - WithBusyTimeout: default 5s; 0 means do not wait.
+//   - WithBusyTimeout: default 5s; 0 means do not wait; a positive value under
+//     1ms is rounded up to 1ms; values above math.MaxInt32 milliseconds are rejected.
 //   - WithForeignKeys: default off (SQLite's own default); true enforces them.
-//   - WithSynchronous: default unset (SQLite's own default); one of off,
+//   - WithSynchronous: default unset, so the driver decides: mattn/go-sqlite3
+//     (CGO) forces normal, modernc.org/sqlite leaves SQLite's full. One of off,
 //     normal, full, extra.
 //   - WithTxLock: default unset (deferred); one of deferred, immediate,
 //     exclusive.
 //   - WithMode: ro, rw, rwc or memory; default "rwc" for files, "memory" for
-//     ":memory:". "ro" creates no file and sets no journal mode. WithMode and
-//     WithJournalMode take effect on every connection.
+//     ":memory:". Only "rwc" creates a missing file: "ro" and "rw" fail on a
+//     missing file, "memory" never touches the filesystem. "ro" and "memory"
+//     set no journal mode. The mode is matched case-sensitively (SQLite
+//     compares it exactly); journal mode, synchronous and tx lock are not.
+//     WithMode and WithJournalMode take effect on every connection.
 //   - WithConnMaxLifetime, WithConnMaxIdleTime, WithConnMaxOpen: pool limits.
 package sqlite
 
@@ -23,6 +32,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -69,12 +79,18 @@ func WithConnMaxOpen(connMaxOpen int) func(*connectionOption) {
 	}
 }
 
+// WithMode sets the SQLite open mode: ro, rw, rwc or memory. The value is
+// matched case-sensitively. See the package documentation for what each
+// mode does to the file.
 func WithMode(mode string) func(*connectionOption) {
 	return func(opt *connectionOption) {
 		opt.mode = mode
 	}
 }
 
+// WithJournalMode sets PRAGMA journal_mode: delete, truncate, persist, memory,
+// wal or off (case-insensitive). An empty string leaves SQLite's default
+// (delete) instead of the WAL default of writable file databases.
 func WithJournalMode(journalMode string) func(*connectionOption) {
 	return func(opt *connectionOption) {
 		opt.journalMode = journalMode
@@ -112,7 +128,9 @@ func WithTxLock(mode string) func(*connectionOption) {
 	}
 }
 
-// validate rejects values SQLite would silently ignore or misapply.
+// validate rejects values SQLite would silently ignore or misapply, and
+// rounds a positive busy timeout under 1ms up to 1ms (the pragma is in whole
+// milliseconds, so it would otherwise read back as "do not wait").
 func (o *connectionOption) validate() error {
 	if o.mode != "" && !slices.Contains(modes, o.mode) {
 		return fmt.Errorf("sqlite: invalid mode %q", o.mode)
@@ -128,6 +146,12 @@ func (o *connectionOption) validate() error {
 	}
 	if o.busyTimeout < 0 {
 		return fmt.Errorf("sqlite: negative busy timeout %v", o.busyTimeout)
+	}
+	if o.busyTimeout > math.MaxInt32*time.Millisecond {
+		return fmt.Errorf("sqlite: busy timeout %v exceeds %d ms", o.busyTimeout, math.MaxInt32)
+	}
+	if o.busyTimeout > 0 && o.busyTimeout < time.Millisecond {
+		o.busyTimeout = time.Millisecond
 	}
 	return nil
 }
@@ -145,19 +169,20 @@ func dsn(path string, query url.Values) string {
 	return base + "?" + query.Encode()
 }
 
-// NewDB creates a new SQLite database connection with the specified options.
-// Provide dbPath as a relative or absolute path to the database file,
-// or use ":memory:" for an in-memory database.
-// For example "test.db", "./my/relative/path/to/test.db", "/absolute/path/to/test.db",
-// or ":memory:".
-// For options, you can use the provided functions to set the connection parameters.
-func NewDB(ctx context.Context, dbPath string, opts ...func(*connectionOption)) (*sql.DB, error) {
-	if dbPath == "" {
-		return nil, errors.New("filepath is empty")
+// createIfMissing creates the database file when absent. Only mode "rwc"
+// does this; the other modes leave a missing file to the driver (ro, rw: fail;
+// memory: no file at all). 0o666 minus the umask matches os.Create, so
+// group-shared databases stay writable.
+func createIfMissing(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o666)
+	if err != nil {
+		return err
 	}
+	return f.Close()
+}
 
-	inMemory := dbPath == ":memory:"
-
+// resolveOptions applies the defaults and the caller's options, then validates.
+func resolveOptions(inMemory bool, opts []func(*connectionOption)) (*connectionOption, error) {
 	options := &connectionOption{
 		connMaxLifetime: 600,
 		connMaxIdleTime: 60,
@@ -172,20 +197,39 @@ func NewDB(ctx context.Context, dbPath string, opts ...func(*connectionOption)) 
 		opt(options)
 	}
 	// WAL is the default for writable files only: a read-only open must not
-	// try to change the journal mode, and ":memory:" has no journal to switch.
-	if !options.journalModeSet && !inMemory && options.mode != "ro" {
+	// try to change the journal mode, and a memory database has no journal to switch.
+	if !options.journalModeSet && !inMemory && options.mode != "ro" && options.mode != "memory" {
 		options.journalMode = "wal"
 	}
 	if err := options.validate(); err != nil {
 		return nil, err
 	}
+	return options, nil
+}
 
-	if !inMemory && options.mode != "ro" {
-		f, err := os.OpenFile(dbPath, os.O_RDWR|os.O_CREATE, 0o644)
-		if err != nil {
-			return nil, err
-		}
-		if err := f.Close(); err != nil {
+// NewDB creates a new SQLite database connection with the specified options.
+// Provide dbPath as a relative or absolute path to the database file,
+// or use ":memory:" for an in-memory database.
+// For example "test.db", "./my/relative/path/to/test.db", "/absolute/path/to/test.db",
+// or ":memory:".
+// For options, you can use the provided functions to set the connection parameters.
+func NewDB(ctx context.Context, dbPath string, opts ...func(*connectionOption)) (*sql.DB, error) {
+	if dbPath == "" {
+		return nil, errors.New("filepath is empty")
+	}
+
+	if strings.HasPrefix(strings.ToLower(dbPath), "file:") {
+		return nil, errors.New(`sqlite: "file:" paths are not supported: pass a plain filesystem path or ":memory:"`)
+	}
+
+	inMemory := dbPath == ":memory:"
+	options, err := resolveOptions(inMemory, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	if !inMemory && (options.mode == "rwc" || options.mode == "") {
+		if err := createIfMissing(dbPath); err != nil {
 			return nil, err
 		}
 	}
