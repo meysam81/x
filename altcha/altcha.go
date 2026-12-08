@@ -61,9 +61,9 @@ var (
 // Config configures a Service.
 type Config struct {
 	// HMACKey signs challenges; at least MinKeyLength bytes. Every process
-	// that verifies a challenge needs the key that signed it. Services that
-	// share one key must issue with one configuration: the signed parameters
-	// are not pinned to the verifying Config.
+	// that verifies a challenge needs the key that signed it. A challenge
+	// signed under this key but with another algorithm, cost, key length or
+	// key prefix is refused, so services that share a key must share a Cost.
 	HMACKey string
 	// TTL is how long a challenge stays valid. Zero means DefaultTTL;
 	// negative is ErrConfig.
@@ -108,12 +108,18 @@ func New(cfg Config, store ReplayStore) (*Service, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	if c, ok := store.(interface{ setClock(func() time.Time) }); ok {
+		c.setClock(cfg.Now)
+	}
 	return &Service{cfg: cfg, store: store}, nil
 }
 
 // RandomKey returns 32 random bytes as 64 hex characters, an HMACKey for a
-// single process. Challenges issued before a restart under a new key are
-// refused, so processes sharing a ReplayStore share one fixed key instead.
+// single process. A key generated per process makes every outstanding
+// challenge invalid after a restart and across replicas: the client sees
+// ErrInvalid (bad signature), indistinguishable from a forgery, and must fetch
+// a new challenge. More than one replica needs one fixed shared key and a
+// shared ReplayStore.
 func RandomKey() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -150,10 +156,17 @@ func (s *Service) NewChallenge() (Challenge, error) {
 // ErrInvalid for a malformed, forged, expired, unsolved or oversized one. A
 // store failure is returned wrapped and matches neither. A payload refused
 // with ErrInvalid never reaches the store, so a failed attempt does not
-// spend its challenge.
+// spend its challenge. A store that is full returns ErrStoreFull, wrapped; the
+// challenge is not spent.
 //
-// Each call that passes the cheap checks runs one PBKDF2 derivation at the
-// challenge's cost, so callers should rate-limit Verify.
+// A failed verification never spends the challenge, so one solved challenge
+// can be submitted with any number of wrong solutions, each costing one PBKDF2
+// derivation at the challenge's cost. Rate-limit before Verify (per client and
+// per route), not after.
+//
+// The text inside an ErrInvalid error names the reason (bad signature,
+// expired, unsolved). Log it, never return it to the client: send one fixed
+// message.
 func (s *Service) Verify(ctx context.Context, payload string) error {
 	p, err := s.parse(payload)
 	if err != nil {
@@ -207,11 +220,21 @@ func (s *Service) parse(payload string) (lib.Payload, error) {
 		return p, fmt.Errorf("%w: challenge without expiry", ErrInvalid)
 	case s.expired(time.Unix(expiresAt, 0)):
 		return p, fmt.Errorf("%w: expired", ErrInvalid)
+	case !s.pinned(p.Challenge.Parameters):
+		return p, fmt.Errorf("%w: parameters differ from the service's", ErrInvalid)
 	case p.Solution.Counter < 0 || int64(p.Solution.Counter) > math.MaxUint32:
 		// The library hashes the counter as a uint32, which would wrap.
 		return p, fmt.Errorf("%w: counter out of range", ErrInvalid)
 	}
 	return p, nil
+}
+
+// pinned reports whether p carries the algorithm, cost, key length and key
+// prefix this service issues. The expiry, nonce and salt are not pinned: a
+// verifier's TTL may differ from the issuer's.
+func (s *Service) pinned(p lib.ChallengeParameters) bool {
+	return p.Algorithm == Algorithm && p.Cost == s.cfg.Cost &&
+		p.KeyLength == KeyLength && p.KeyPrefix == KeyPrefix
 }
 
 // expired reports whether expiresAt has been reached by Config.Now.

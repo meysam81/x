@@ -350,3 +350,54 @@ func TestIsUniqueViolation(t *testing.T) {
 		}
 	}
 }
+
+// An existing rollback-journal database converts to WAL on the first open
+// with the default options, and stays WAL.
+func TestDefaultOpenConvertsRollbackJournalToWAL(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	legacy := openAt(t, path, WithJournalMode("delete"))
+	if got := pragma(t, legacy, "journal_mode"); got != "delete" {
+		t.Fatalf("journal_mode = %q, want delete", got)
+	}
+	if _, err := legacy.Exec("CREATE TABLE kept (id INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	closeOrFail(t, legacy)
+
+	db := openAt(t, path)
+	if got := pragma(t, db, "journal_mode"); got != "wal" {
+		t.Fatalf("journal_mode after reopening with defaults = %q, want wal", got)
+	}
+	var n int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name = 'kept'").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("table after conversion: count = %d, err = %v", n, err)
+	}
+}
+
+// ":memory:" is one database per connection, so a second connection sees
+// none of the first one's tables.
+func TestMemoryDatabaseIsPerConnection(t *testing.T) {
+	ctx := context.Background()
+	db := openAt(t, ":memory:", WithConnMaxOpen(2))
+	first, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeOrFail(t, first)
+	second, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeOrFail(t, second)
+
+	if _, err := first.ExecContext(ctx, "CREATE TABLE only_here (id INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := second.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE name = 'only_here'").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("the second connection sees %d tables of the first, want 0", n)
+	}
+}

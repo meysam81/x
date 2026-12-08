@@ -316,6 +316,72 @@ func TestForgedPayloads(t *testing.T) {
 	}
 }
 
+// fullStore is a store that is always at its bound.
+type fullStore struct{}
+
+func (fullStore) MarkUsed(context.Context, string, time.Time) (bool, error) {
+	return false, altcha.ErrStoreFull
+}
+
+func TestStoreFullIsDistinct(t *testing.T) {
+	svc, err := altcha.New(altcha.Config{HMACKey: testKey, Cost: 1}, fullStore{})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	err = svc.Verify(t.Context(), encode(t, issueSolved(t, svc)))
+	if !errors.Is(err, altcha.ErrStoreFull) {
+		t.Fatalf("Verify = %v, want ErrStoreFull", err)
+	}
+	if errors.Is(err, altcha.ErrInvalid) || errors.Is(err, altcha.ErrReplayed) {
+		t.Fatalf("ErrStoreFull must not match ErrInvalid or ErrReplayed: %v", err)
+	}
+}
+
+// A challenge signed under the service's own key but issued with other
+// parameters (a staging service sharing the key, or a forged cheap one) is
+// refused before the store and before any key derivation.
+func TestParametersPinned(t *testing.T) {
+	staging, _ := newService(t, altcha.Config{Cost: 1})
+	prod, prodStore := newService(t, altcha.Config{Cost: 2})
+
+	signed := func(mutate func(*lib.CreateChallengeOptions)) lib.Payload {
+		t.Helper()
+		expiresAt := time.Now().Add(time.Hour)
+		opts := lib.CreateChallengeOptions{
+			Algorithm:           altcha.Algorithm,
+			Cost:                2,
+			KeyLength:           altcha.KeyLength,
+			KeyPrefix:           altcha.KeyPrefix,
+			ExpiresAt:           &expiresAt,
+			DeriveKey:           lib.DeriveKeyPBKDF2(),
+			HMACSignatureSecret: testKey,
+		}
+		mutate(&opts)
+		ch, err := lib.CreateChallenge(opts)
+		if err != nil {
+			t.Fatalf("CreateChallenge: %v", err)
+		}
+		return lib.Payload{Challenge: ch, Solution: solve(t, ch)}
+	}
+
+	cases := []struct {
+		name    string
+		payload lib.Payload
+	}{
+		{"cost 1 challenge, signed by the shared key", issueSolved(t, staging)},
+		{"other algorithm", signed(func(o *lib.CreateChallengeOptions) { o.Algorithm = "PBKDF2/SHA-512" })},
+		{"other key length", signed(func(o *lib.CreateChallengeOptions) { o.KeyLength = 16 })},
+		{"other key prefix", signed(func(o *lib.CreateChallengeOptions) { o.KeyPrefix = "0" })},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { wantRefused(t, prod, prodStore, encode(t, c.payload)) })
+	}
+
+	if err := prod.Verify(t.Context(), encode(t, issueSolved(t, prod))); err != nil {
+		t.Fatalf("control: the service's own challenge: %v", err)
+	}
+}
+
 func TestUnsolvedRefused(t *testing.T) {
 	svc, store := newService(t, altcha.Config{})
 	p := issueSolved(t, svc)

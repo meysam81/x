@@ -1,5 +1,14 @@
 # Changelog
 
+## Upgrading
+
+- **WAL really applies.** Earlier releases never applied the journal mode they claimed (the DSN keys were unknown to both drivers), so existing databases are in rollback-journal mode. The first open after upgrading converts the file to WAL; the setting is persistent in the file. `WithJournalMode("delete")` opts out.
+- **A plain file copy is no longer a complete backup.** In WAL mode committed data may live in the `-wal` file until a checkpoint. Back up with `VACUUM INTO`, the SQLite online backup (`.backup`), or copy `.db`, `-wal` and `-shm` together while no process has the database open. Downgrading leaves `-wal` and `-shm` files beside the database.
+- **Deferred transactions.** The default transaction is deferred. A transaction that reads, then writes, fails at once with `SQLITE_BUSY` when another connection has written since its first read; the busy timeout is not consulted. Measured under 4 writers, 6 readers and one long reader for 30 s: about 79% of write attempts failed with the cgo driver and about 99% with the pure-Go driver. Start such transactions with `WithTxLock("immediate")`, or write in one statement.
+- **`WithTxLock("immediate")` makes every transaction a writer.** A transaction that only reads still takes the write lock when it begins, on both drivers, so a long one starves every writer (a concurrent writer gets "database is locked" after the busy timeout). The one exception is the pure-Go driver (modernc.org/sqlite) with a transaction opened with `sql.TxOptions{ReadOnly: true}`, which does not block writers; the cgo driver (mattn/go-sqlite3) takes the lock even then. Under immediate, read outside a transaction, or keep read transactions short.
+- **In-memory databases.** `":memory:"` lives in one connection. The pool closes a connection idle for 60 s (`WithConnMaxIdleTime`, seconds) or older than 600 s (`WithConnMaxLifetime`), and the database goes with it; with `WithConnMaxOpen` above 1 each connection has its own empty database. For an in-memory database set both durations to 0 (unlimited) and keep one connection. `file::memory:?cache=shared` is refused.
+- **Also true after the upgrade:** the default busy timeout is 5 s on both drivers (the pure-Go build used 0), foreign keys stay off unless `WithForeignKeys(true)`, and `file:` paths are refused.
+
 ## [1.12.5](https://github.com/meysam81/x/compare/sqlite-v1.12.4...sqlite-v1.12.5) (2026-11-15)
 
 

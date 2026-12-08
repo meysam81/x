@@ -1,4 +1,8 @@
-// Package altcha issues and verifies proof-of-work challenges.
+// Package altcha issues and verifies proof-of-work challenges, spending each
+// once through a ReplayStore. NewMemoryStore is the store for a single
+// process; a deployment with several replicas needs a shared one (an INSERT
+// ... ON CONFLICT DO NOTHING on the signature, or Redis SET NX with an
+// expiry). Rate-limit before Verify: it derives one key per call.
 package altcha
 
 import (

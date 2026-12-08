@@ -1,6 +1,7 @@
 {
   "packages": {
     "altcha": {
+      "bump-minor-pre-major": true,
       "component": "altcha",
       "release-type": "go"
     },

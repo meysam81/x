@@ -1,5 +1,5 @@
 // Package storetest is a conformance suite for altcha.ReplayStore
-// implementations, plus an in-memory reference store.
+// implementations.
 package storetest
 
 import (
