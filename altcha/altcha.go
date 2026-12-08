@@ -115,8 +115,11 @@ func New(cfg Config, store ReplayStore) (*Service, error) {
 }
 
 // RandomKey returns 32 random bytes as 64 hex characters, an HMACKey for a
-// single process. Challenges issued before a restart under a new key are
-// refused, so processes sharing a ReplayStore share one fixed key instead.
+// single process. A key generated per process makes every outstanding
+// challenge invalid after a restart and across replicas: the client sees
+// ErrInvalid (bad signature), indistinguishable from a forgery, and must fetch
+// a new challenge. More than one replica needs one fixed shared key and a
+// shared ReplayStore.
 func RandomKey() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -153,10 +156,17 @@ func (s *Service) NewChallenge() (Challenge, error) {
 // ErrInvalid for a malformed, forged, expired, unsolved or oversized one. A
 // store failure is returned wrapped and matches neither. A payload refused
 // with ErrInvalid never reaches the store, so a failed attempt does not
-// spend its challenge.
+// spend its challenge. A store that is full returns ErrStoreFull, wrapped; the
+// challenge is not spent.
 //
-// Each call that passes the cheap checks runs one PBKDF2 derivation at the
-// challenge's cost, so callers should rate-limit Verify.
+// A failed verification never spends the challenge, so one solved challenge
+// can be submitted with any number of wrong solutions, each costing one PBKDF2
+// derivation at the challenge's cost. Rate-limit before Verify (per client and
+// per route), not after.
+//
+// The text inside an ErrInvalid error names the reason (bad signature,
+// expired, unsolved). Log it, never return it to the client: send one fixed
+// message.
 func (s *Service) Verify(ctx context.Context, payload string) error {
 	p, err := s.parse(payload)
 	if err != nil {

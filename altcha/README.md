@@ -19,19 +19,16 @@ import (
 	"errors"
 
 	"github.com/meysam81/x/altcha"
-	"github.com/meysam81/x/altcha/storetest"
 )
 
-// A random key suits one process. Processes that share a store share one
-// fixed key instead, so each can verify what another issued.
+// A random key suits one process, and pairs with the in-memory store, which
+// forgets on restart. Several replicas share one fixed key and a shared store.
 key, err := altcha.RandomKey()
 if err != nil {
 	return err
 }
 
-// storetest.NewMemory suits tests and low volume only (see below); use a
-// durable store in production.
-svc, err := altcha.New(altcha.Config{HMACKey: key}, storetest.NewMemory())
+svc, err := altcha.New(altcha.Config{HMACKey: key}, altcha.NewMemoryStore())
 if err != nil {
 	return err
 }
@@ -52,35 +49,64 @@ case err == nil:
 case errors.Is(err, altcha.ErrReplayed):
 	// A valid payload, but the challenge was already spent.
 case errors.Is(err, altcha.ErrInvalid):
-	// Malformed, forged, expired or unsolved.
+	// Malformed, forged, expired or unsolved. Log err, but send the client one
+	// fixed message: the text names the reason.
+case errors.Is(err, altcha.ErrStoreFull):
+	// The in-memory store is at its bound: answer 503 and let the client
+	// retry. The proof is not spent.
 default:
 	// The store failed; the challenge may not be spent.
 }
 ```
 
-`storetest.NewMemory` is for tests and low volume. `MarkUsed` sweeps every entry
-under one mutex on each call, so it costs O(n) in the spends made within the
-TTL plus a minute. The package imports `testing`, and the store forgets on
-restart: a restarted process with a fixed `HMACKey` accepts each pre-restart
-solution once more until it expires. Pair it with `RandomKey`, or use a durable
-store. In production, point `ReplayStore` at an indexed store: `INSERT ... ON
-CONFLICT DO NOTHING` on the signature with an expiry column, or Redis `SET NX`
-with an expiry.
+### In-memory store
+
+`altcha.NewMemoryStore` is a bounded, in-memory `ReplayStore` for one process.
+It holds at most `altcha.DefaultMaxEntries` (100000) spends, sweeps expired ones
+on use, is safe for concurrent use, and ages entries on `Config.Now`, so one
+store serves one `Service`. It forgets on restart (see "Restarts and keys") and
+knows nothing of other processes.
+
+At the bound `MarkUsed` returns `altcha.ErrStoreFull` and `Verify` wraps it: the
+error is neither `ErrInvalid` nor `ErrReplayed`. Answer 503 and let the client
+retry; the proof is not spent. The store never evicts, because evicting a live
+spend would let that proof through a second time. A replay of a held proof
+still reports `ErrReplayed` when the store is full.
+
+For several replicas, or spends that must survive a restart, write a durable
+shared store: `INSERT ... ON CONFLICT DO NOTHING` on the signature with an
+expiry column, or Redis `SET NX` with an expiry.
 
 `Config` sets `HMACKey` (at least 32 bytes), `TTL` (default 10 minutes), `Cost`
 (PBKDF2 iterations, default 5000, at most 10,000,000) and `Now` (default
 `time.Now`). A bad `Config` or a nil store makes `New` return an error wrapping
-`ErrConfig`. Services that share one `HMACKey` must issue with one
-configuration: the signed parameters are not pinned to the verifying `Config`.
+`ErrConfig`. `Verify` pins the algorithm, cost, key length and key prefix: a
+challenge signed under the same `HMACKey` but with other parameters is refused
+as `ErrInvalid`, so services that share a key must share a `Cost`.
 
 ### Cost and rate limiting
 
 `Cost` sets the work a client does and the work `Verify` redoes: each call that
 gets past the cheap checks derives one key at the challenge's own cost, so
 callers should rate-limit `Verify` (per client or per route), or an attacker can
-make the server do that work for free. `MaxCost` keeps a misconfigured cost
+make the server do that work for free. A failed verification never spends the
+challenge, so one solved challenge can be submitted with any number of wrong
+solutions, each costing one derivation at the challenge's cost: rate-limit
+before `Verify`, not after. `MaxCost` keeps a misconfigured cost
 from turning into a denial of service; a payload is refused above 4096
 characters.
+
+### Restarts and keys
+
+A key generated per process (`RandomKey`) makes every outstanding challenge
+invalid after a restart and across replicas. The client sees `ErrInvalid` (bad
+signature), indistinguishable from a forgery, and must fetch a new challenge.
+More than one replica needs one fixed shared key and a shared store.
+
+### Error text
+
+The text inside an `ErrInvalid` error names the reason (bad signature, expired,
+unsolved). Log it, never return it to the client: send one fixed message.
 
 ### Spending once
 
