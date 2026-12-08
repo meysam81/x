@@ -11,6 +11,13 @@ import (
 	"time"
 )
 
+func closeOrFail(t *testing.T, c interface{ Close() error }) {
+	t.Helper()
+	if err := c.Close(); err != nil {
+		t.Errorf("close: %v", err)
+	}
+}
+
 func openTemp(t *testing.T, opts ...func(*connectionOption)) *sql.DB {
 	t.Helper()
 	return openAt(t, filepath.Join(t.TempDir(), "a.db"), opts...)
@@ -22,7 +29,7 @@ func openAt(t *testing.T, path string, opts ...func(*connectionOption)) *sql.DB 
 	if err != nil {
 		t.Fatalf("NewDB(%q): %v", path, err)
 	}
-	t.Cleanup(func() { _ = db.Close() })
+	t.Cleanup(func() { closeOrFail(t, db) })
 	return db
 }
 
@@ -37,17 +44,17 @@ func pragma(t *testing.T, db *sql.DB, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = c1.Close() }()
+	defer closeOrFail(t, c1)
 	c2, err := db.Conn(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = c2.Close() }()
+	defer closeOrFail(t, c2)
 	c3, err := db.Conn(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = c3.Close() }()
+	defer closeOrFail(t, c3)
 	var v string
 	if err := c3.QueryRowContext(ctx, "PRAGMA "+name).Scan(&v); err != nil {
 		t.Fatalf("PRAGMA %s: %v", name, err)
@@ -90,10 +97,16 @@ func TestTxLockImmediate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = tx1.Rollback() })
+	t.Cleanup(func() {
+		if err := tx1.Rollback(); err != nil {
+			t.Errorf("rollback: %v", err)
+		}
+	})
 	tx2, err := db.BeginTx(ctx, nil)
 	if err == nil {
-		_ = tx2.Rollback()
+		if rerr := tx2.Rollback(); rerr != nil {
+			t.Errorf("rollback: %v", rerr)
+		}
 		t.Fatal("second immediate transaction began while the first held the write lock")
 	}
 	msg := strings.ToLower(err.Error())
@@ -107,7 +120,7 @@ func TestMemoryStillOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = db.Close() })
+	t.Cleanup(func() { closeOrFail(t, db) })
 	if err := db.Ping(); err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +131,12 @@ func TestMemoryStillOpens(t *testing.T) {
 }
 
 func TestPathSpecialChars(t *testing.T) {
+	t.Run("double slash", func(t *testing.T) {
+		db := openAt(t, "//"+filepath.Join(t.TempDir(), "a.db"))
+		if got := pragma(t, db, "journal_mode"); got != "wal" {
+			t.Errorf("journal_mode = %q, want wal", got)
+		}
+	})
 	for _, dir := range []string{"a b", "a?b", "a#b"} {
 		t.Run(dir, func(t *testing.T) {
 			d := filepath.Join(t.TempDir(), dir)
@@ -137,12 +156,13 @@ func TestInvalidValues(t *testing.T) {
 		"synchronous":  WithSynchronous("bogus"),
 		"tx lock":      WithTxLock("bogus"),
 		"journal mode": WithJournalMode("bogus"),
+		"mode":         WithMode("bogus"),
 	}
 	for name, opt := range cases {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "a.db")
 			if db, err := NewDB(context.Background(), path, opt); err == nil {
-				_ = db.Close()
+				closeOrFail(t, db)
 				t.Fatal("NewDB accepted an invalid value")
 			}
 			if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -179,5 +199,39 @@ func TestProbeFileClosed(t *testing.T) {
 	}
 	if open != 0 {
 		t.Errorf("%d descriptors still open on %s", open, path)
+	}
+}
+
+func TestReadOnlyMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.db")
+	rw := openAt(t, path)
+	if _, err := rw.Exec("CREATE TABLE t (id INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rw.Exec("INSERT INTO t VALUES (1)"); err != nil {
+		t.Fatal(err)
+	}
+
+	ro := openAt(t, path, WithMode("ro"))
+	var n int
+	if err := ro.QueryRow("SELECT COUNT(*) FROM t").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("read on ro: n=%d err=%v", n, err)
+	}
+	if _, err := ro.Exec("INSERT INTO t VALUES (2)"); err == nil {
+		t.Error("write succeeded on a read-only connection")
+	}
+	if got := pragma(t, ro, "journal_mode"); got != "wal" {
+		t.Errorf("journal_mode = %q, want the existing wal", got)
+	}
+}
+
+func TestReadOnlyMissingFileNotCreated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.db")
+	if db, err := NewDB(context.Background(), path, WithMode("ro")); err == nil {
+		closeOrFail(t, db)
+		t.Fatal("opened a missing file read-only")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("file created for a read-only open (stat err %v)", err)
 	}
 }
