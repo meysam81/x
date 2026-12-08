@@ -132,7 +132,7 @@ func TestMemoryStillOpens(t *testing.T) {
 
 func TestPathSpecialChars(t *testing.T) {
 	t.Run("double slash", func(t *testing.T) {
-		db := openAt(t, "//"+filepath.Join(t.TempDir(), "a.db"))
+		db := openAt(t, "/"+filepath.Join(t.TempDir(), "a.db"))
 		if got := pragma(t, db, "journal_mode"); got != "wal" {
 			t.Errorf("journal_mode = %q, want wal", got)
 		}
