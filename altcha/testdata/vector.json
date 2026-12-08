@@ -1,0 +1,18 @@
+{
+  "challenge": {
+    "parameters": {
+      "algorithm": "PBKDF2/SHA-256",
+      "cost": 5000,
+      "expiresAt": 4102444800,
+      "keyLength": 32,
+      "keyPrefix": "00",
+      "nonce": "303c11d401f0764422210e88bb608d06",
+      "salt": "af95bf074ca8e7c1b7c0283cafa9ed0e"
+    },
+    "signature": "2d3512cbaae71160ba7a9edc8bdd74820354d544287266e60cbd3fcc24d7e3bb"
+  },
+  "counter": 225,
+  "derivedKey": "0022bbf759e0ea8666b6550bd6eb7cdd9842ad7740481e4111bb502cd07b9d89",
+  "hmacKey": "00f22cf27825761fa8da275522884d8a1d932ced2c1a104c485ebf5c63a04d03",
+  "payload": "eyJjaGFsbGVuZ2UiOnsicGFyYW1ldGVycyI6eyJhbGdvcml0aG0iOiJQQktERjIvU0hBLTI1NiIsImNvc3QiOjUwMDAsImV4cGlyZXNBdCI6NDEwMjQ0NDgwMCwia2V5TGVuZ3RoIjozMiwia2V5UHJlZml4IjoiMDAiLCJub25jZSI6IjMwM2MxMWQ0MDFmMDc2NDQyMjIxMGU4OGJiNjA4ZDA2Iiwic2FsdCI6ImFmOTViZjA3NGNhOGU3YzFiN2MwMjgzY2FmYTllZDBlIn0sInNpZ25hdHVyZSI6IjJkMzUxMmNiYWFlNzExNjBiYTdhOWVkYzhiZGQ3NDgyMDM1NGQ1NDQyODcyNjZlNjBjYmQzZmNjMjRkN2UzYmIifSwic29sdXRpb24iOnsiY291bnRlciI6MjI1LCJkZXJpdmVkS2V5IjoiMDAyMmJiZjc1OWUwZWE4NjY2YjY1NTBiZDZlYjdjZGQ5ODQyYWQ3NzQwNDgxZTQxMTFiYjUwMmNkMDdiOWQ4OSIsInRpbWUiOjF9fQ=="
+}
