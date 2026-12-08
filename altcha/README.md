@@ -15,6 +15,7 @@ go get github.com/meysam81/x/altcha
 ```go
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/meysam81/x/altcha"
@@ -28,14 +29,21 @@ if err != nil {
 	return err
 }
 
-// storetest.NewMemory is a reference store for tests and single processes.
+// storetest.NewMemory suits tests and low volume only (see below); use a
+// durable store in production.
 svc, err := altcha.New(altcha.Config{HMACKey: key}, storetest.NewMemory())
 if err != nil {
 	return err
 }
 
-// Serve this as JSON, with Cache-Control: no-store.
+// Serve the challenge as JSON, with Cache-Control: no-store.
 challenge, err := svc.NewChallenge()
+if err != nil {
+	return err
+}
+if err := json.NewEncoder(w).Encode(challenge); err != nil { // w: your http.ResponseWriter
+	return err
+}
 
 // Later, with the payload string the client sends back.
 switch err := svc.Verify(ctx, payload); {
@@ -50,10 +58,20 @@ default:
 }
 ```
 
+`storetest.NewMemory` is for tests and low volume. `MarkUsed` sweeps every entry
+under one mutex on each call, so it costs O(n) in the spends made within the
+TTL plus a minute. The package imports `testing`, and the store forgets on
+restart: a restarted process with a fixed `HMACKey` accepts each pre-restart
+solution once more until it expires. Pair it with `RandomKey`, or use a durable
+store. In production, point `ReplayStore` at an indexed store: `INSERT ... ON
+CONFLICT DO NOTHING` on the signature with an expiry column, or Redis `SET NX`
+with an expiry.
+
 `Config` sets `HMACKey` (at least 32 bytes), `TTL` (default 10 minutes), `Cost`
 (PBKDF2 iterations, default 5000, at most 10,000,000) and `Now` (default
-`time.Now`). A bad `Config` or a nil store makes `New` return an error
-wrapping `ErrConfig`.
+`time.Now`). A bad `Config` or a nil store makes `New` return an error wrapping
+`ErrConfig`. Services that share one `HMACKey` must issue with one
+configuration: the signed parameters are not pinned to the verifying `Config`.
 
 ### Cost and rate limiting
 
@@ -68,8 +86,8 @@ characters.
 
 `Verify` records a valid payload's challenge signature in the `ReplayStore`. It
 passes the store a time one minute past the challenge's expiry, so a store
-that forgets entries at that time, even by a clock that runs a minute ahead,
-still remembers the spend while `Verify` would accept the challenge. A failed
+that forgets entries at that time, even by a clock that runs up to a minute
+ahead, still remembers the spend while `Verify` would accept the challenge. A failed
 attempt (malformed, unsolved, expired) never reaches the store and spends
 nothing.
 
@@ -146,13 +164,13 @@ object as UTF-8 and encode it as standard base64 with padding
 (`btoa(JSON.stringify(...))`). The challenge is echoed with unchanged values;
 key order does not matter, because the signature is computed over key-sorted
 JSON. `Verify` also accepts unpadded and URL-safe base64. A real payload is
-about 560 characters.
+about 550 characters.
 
 ### Test vector
 
 `testdata/vector.json` is a known answer for a browser-solver test:
-`hmacKey`, a `challenge` (cost 5000, `expiresAt` 4102444800, the year 2100),
-its `payload`, and the `counter` and `derivedKey` a correct solver finds. A
+`hmacKey` (public: never use it as a real key), a `challenge` (cost 5000,
+`expiresAt` 4102444800, the year 2100), its `payload`, and the `counter` and `derivedKey` a correct solver finds. A
 client solver given `challenge` must reach the same `counter` and
 `derivedKey`. `wire_test.go` checks the vector, and also solves fresh
 challenges with a standard-library-only solver written from this section

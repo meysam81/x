@@ -61,7 +61,9 @@ var (
 // Config configures a Service.
 type Config struct {
 	// HMACKey signs challenges; at least MinKeyLength bytes. Every process
-	// that verifies a challenge needs the key that signed it.
+	// that verifies a challenge needs the key that signed it. Services that
+	// share one key must issue with one configuration: the signed parameters
+	// are not pinned to the verifying Config.
 	HMACKey string
 	// TTL is how long a challenge stays valid. Zero means DefaultTTL;
 	// negative is ErrConfig.
@@ -149,6 +151,9 @@ func (s *Service) NewChallenge() (Challenge, error) {
 // store failure is returned wrapped and matches neither. A payload refused
 // with ErrInvalid never reaches the store, so a failed attempt does not
 // spend its challenge.
+//
+// Each call that passes the cheap checks runs one PBKDF2 derivation at the
+// challenge's cost, so callers should rate-limit Verify.
 func (s *Service) Verify(ctx context.Context, payload string) error {
 	p, err := s.parse(payload)
 	if err != nil {
