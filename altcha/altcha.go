@@ -61,9 +61,9 @@ var (
 // Config configures a Service.
 type Config struct {
 	// HMACKey signs challenges; at least MinKeyLength bytes. Every process
-	// that verifies a challenge needs the key that signed it. Services that
-	// share one key must issue with one configuration: the signed parameters
-	// are not pinned to the verifying Config.
+	// that verifies a challenge needs the key that signed it. A challenge
+	// signed under this key but with another algorithm, cost, key length or
+	// key prefix is refused, so services that share a key must share a Cost.
 	HMACKey string
 	// TTL is how long a challenge stays valid. Zero means DefaultTTL;
 	// negative is ErrConfig.
@@ -210,11 +210,21 @@ func (s *Service) parse(payload string) (lib.Payload, error) {
 		return p, fmt.Errorf("%w: challenge without expiry", ErrInvalid)
 	case s.expired(time.Unix(expiresAt, 0)):
 		return p, fmt.Errorf("%w: expired", ErrInvalid)
+	case !s.pinned(p.Challenge.Parameters):
+		return p, fmt.Errorf("%w: parameters differ from the service's", ErrInvalid)
 	case p.Solution.Counter < 0 || int64(p.Solution.Counter) > math.MaxUint32:
 		// The library hashes the counter as a uint32, which would wrap.
 		return p, fmt.Errorf("%w: counter out of range", ErrInvalid)
 	}
 	return p, nil
+}
+
+// pinned reports whether p carries the algorithm, cost, key length and key
+// prefix this service issues. The expiry, nonce and salt are not pinned: a
+// verifier's TTL may differ from the issuer's.
+func (s *Service) pinned(p lib.ChallengeParameters) bool {
+	return p.Algorithm == Algorithm && p.Cost == s.cfg.Cost &&
+		p.KeyLength == KeyLength && p.KeyPrefix == KeyPrefix
 }
 
 // expired reports whether expiresAt has been reached by Config.Now.
