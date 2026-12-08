@@ -13,6 +13,8 @@ type ReplayStore interface {
 	// with one signature, exactly one returns fresh == true. The key is the
 	// signature alone; expiresAt never changes the answer. An expiresAt in
 	// the past is accepted (fresh on first use, no error). Entries may be
-	// forgotten once expiresAt has passed.
+	// forgotten once expiresAt has passed. Service passes a time one minute
+	// past the challenge's own expiry, so a spend is remembered past the
+	// deadline even by a store whose clock runs up to a minute ahead.
 	MarkUsed(ctx context.Context, signature string, expiresAt time.Time) (fresh bool, err error)
 }

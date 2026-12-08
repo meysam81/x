@@ -40,6 +40,13 @@ const (
 	MaxPayloadBytes = 4096
 )
 
+// replayGrace is how long past its expiry a spent challenge stays in the
+// store. A store may forget an entry once the expiry it was given passes by
+// its own clock, which can lead the Service's; without the grace, a replay
+// just before the deadline by Config.Now could reach a store that has
+// already forgotten the spend, and be taken as fresh.
+const replayGrace = time.Minute
+
 var (
 	// ErrInvalid means the payload is malformed, forged, expired, unsolved
 	// or oversized.
@@ -165,7 +172,7 @@ func (s *Service) Verify(ctx context.Context, payload string) error {
 	if s.expired(expiresAt) {
 		return fmt.Errorf("%w: expired", ErrInvalid)
 	}
-	fresh, err := s.store.MarkUsed(ctx, p.Challenge.Signature, expiresAt)
+	fresh, err := s.store.MarkUsed(ctx, p.Challenge.Signature, expiresAt.Add(replayGrace))
 	if err != nil {
 		return fmt.Errorf("altcha: spend challenge: %w", err)
 	}

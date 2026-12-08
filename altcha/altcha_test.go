@@ -45,12 +45,41 @@ func (s *countingStore) MarkUsed(ctx context.Context, sig string, exp time.Time)
 	return s.inner.MarkUsed(ctx, sig, exp)
 }
 
-// clock is a Config.Now that runs with the wall clock plus an offset the
-// test moves.
-type clock struct{ offset atomic.Int64 }
+// clock stands still at the time the test last set.
+type clock struct{ ns atomic.Int64 }
 
-func (c *clock) now() time.Time          { return time.Now().Add(time.Duration(c.offset.Load())) }
-func (c *clock) advance(d time.Duration) { c.offset.Add(int64(d)) }
+func newClock(t time.Time) *clock {
+	c := &clock{}
+	c.set(t)
+	return c
+}
+
+func (c *clock) now() time.Time          { return time.Unix(0, c.ns.Load()) }
+func (c *clock) set(t time.Time)         { c.ns.Store(t.UnixNano()) }
+func (c *clock) advance(d time.Duration) { c.ns.Add(int64(d)) }
+
+// clockedStore is storetest's memory store on an injectable clock.
+type clockedStore struct {
+	mu    sync.Mutex
+	now   func() time.Time
+	spent map[string]time.Time
+}
+
+func (s *clockedStore) MarkUsed(_ context.Context, sig string, exp time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	for k, e := range s.spent {
+		if e.Before(now) {
+			delete(s.spent, k)
+		}
+	}
+	if _, ok := s.spent[sig]; ok {
+		return false, nil
+	}
+	s.spent[sig] = exp
+	return true, nil
+}
 
 // newService returns a Service over a fresh countingStore. An unset HMACKey
 // becomes testKey and an unset Cost becomes 1, so challenges solve fast.
@@ -184,7 +213,7 @@ func TestExpiredRefused(t *testing.T) {
 	t.Run("spent, then replayed after expiry", func(t *testing.T) {
 		// A store may forget a spent challenge once it expires, so an
 		// expired replay must be refused before it reaches the store.
-		var c clock
+		c := newClock(time.Now())
 		svc, store := newService(t, altcha.Config{Now: c.now})
 		payload, _ := solved(t, svc)
 		if err := svc.Verify(t.Context(), payload); err != nil {
@@ -196,7 +225,7 @@ func TestExpiredRefused(t *testing.T) {
 	t.Run("expires while its proof is checked", func(t *testing.T) {
 		// Each Now call moves the clock 6 minutes on: issued at 0, live at
 		// the checks before the key derivation (6), expired by the spend (12).
-		var c clock
+		c := newClock(time.Now())
 		svc, store := newService(t, altcha.Config{
 			TTL: 10 * time.Minute,
 			Now: func() time.Time {
@@ -208,6 +237,29 @@ func TestExpiredRefused(t *testing.T) {
 		payload, _ := solved(t, svc)
 		wantRefused(t, svc, store, payload)
 	})
+}
+
+func TestReplayAtExpiryStaysSpent(t *testing.T) {
+	// A store may forget an entry once the expiry it was given passes by its
+	// own clock, which can lead the Service's: here a replay 1ms before
+	// expiresAt by Config.Now reaches a store whose clock is 1ms past it.
+	svcClock, storeClock := newClock(time.Now()), newClock(time.Now())
+	store := &clockedStore{now: storeClock.now, spent: map[string]time.Time{}}
+	svc, err := altcha.New(altcha.Config{HMACKey: testKey, Cost: 1, Now: svcClock.now}, store)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	payload, ch := solved(t, svc)
+	if err := svc.Verify(t.Context(), payload); err != nil {
+		t.Fatalf("first Verify = %v, want nil", err)
+	}
+
+	expiresAt := time.Unix(ch.Parameters.ExpiresAt, 0)
+	svcClock.set(expiresAt.Add(-time.Millisecond))
+	storeClock.set(expiresAt.Add(time.Millisecond))
+	if err := svc.Verify(t.Context(), payload); !errors.Is(err, altcha.ErrReplayed) {
+		t.Fatalf("replay at the deadline: Verify = %v, want ErrReplayed", err)
+	}
 }
 
 func TestForgedPayloads(t *testing.T) {
