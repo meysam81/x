@@ -6,11 +6,12 @@
 package sqlite
 
 import (
+	"errors"
 	"net/url"
 	"strconv"
 	"strings"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/mattn/go-sqlite3"
 )
 
 const (
@@ -37,4 +38,18 @@ func buildDSN(path string, o *connectionOption) string {
 		q.Set("_txlock", strings.ToLower(o.txLock))
 	}
 	return dsn(path, q)
+}
+
+// IsUniqueViolation reports whether err is a unique, primary key or rowid
+// constraint violation, however deeply it is wrapped.
+func IsUniqueViolation(err error) bool {
+	var se sqlite3.Error
+	if !errors.As(err, &se) {
+		return false
+	}
+	switch se.ExtendedCode {
+	case sqlite3.ErrConstraintUnique, sqlite3.ErrConstraintPrimaryKey, sqlite3.ErrConstraintRowID:
+		return true
+	}
+	return false
 }

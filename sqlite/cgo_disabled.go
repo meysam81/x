@@ -6,11 +6,13 @@
 package sqlite
 
 import (
+	"errors"
 	"net/url"
 	"strconv"
 	"strings"
 
-	_ "modernc.org/sqlite"
+	sqlitedrv "modernc.org/sqlite"
+	lib "modernc.org/sqlite/lib"
 )
 
 const (
@@ -37,4 +39,18 @@ func buildDSN(path string, o *connectionOption) string {
 		q.Set("_txlock", strings.ToLower(o.txLock))
 	}
 	return dsn(path, q)
+}
+
+// IsUniqueViolation reports whether err is a unique, primary key or rowid
+// constraint violation, however deeply it is wrapped.
+func IsUniqueViolation(err error) bool {
+	var se *sqlitedrv.Error
+	if !errors.As(err, &se) {
+		return false
+	}
+	switch se.Code() {
+	case lib.SQLITE_CONSTRAINT_UNIQUE, lib.SQLITE_CONSTRAINT_PRIMARYKEY, lib.SQLITE_CONSTRAINT_ROWID:
+		return true
+	}
+	return false
 }

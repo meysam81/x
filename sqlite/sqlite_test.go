@@ -3,6 +3,8 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -233,5 +235,46 @@ func TestReadOnlyMissingFileNotCreated(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("file created for a read-only open (stat err %v)", err)
+	}
+}
+
+func TestIsUniqueViolation(t *testing.T) {
+	db := openTemp(t, WithForeignKeys(true))
+	for _, stmt := range []string{
+		"CREATE TABLE t(id INTEGER PRIMARY KEY, u TEXT UNIQUE, n TEXT NOT NULL, r INTEGER REFERENCES t(id))",
+		"CREATE TABLE r(a TEXT)",
+		"INSERT INTO t(id, u, n) VALUES (1, 'x', 'n')",
+		"INSERT INTO r(rowid, a) VALUES (1, 'a')",
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	insert := func(q string) error {
+		_, err := db.Exec(q)
+		return err
+	}
+	dupID := insert("INSERT INTO t(id, u, n) VALUES (1, 'y', 'n')")
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"plain error", errors.New("x"), false},
+		{"duplicate primary key", dupID, true},
+		{"duplicate unique column", insert("INSERT INTO t(id, u, n) VALUES (2, 'x', 'n')"), true},
+		{"duplicate rowid", insert("INSERT INTO r(rowid, a) VALUES (1, 'b')"), true},
+		{"wrapped", fmt.Errorf("insert: %w", dupID), true},
+		{"not null", insert("INSERT INTO t(id, u) VALUES (3, 'z')"), false},
+		{"foreign key", insert("INSERT INTO t(id, u, n, r) VALUES (4, 'w', 'n', 99)"), false},
+	}
+	for _, c := range cases {
+		if c.name != "nil" && c.name != "plain error" && c.err == nil {
+			t.Errorf("%s: statement unexpectedly succeeded", c.name)
+		}
+		if got := IsUniqueViolation(c.err); got != c.want {
+			t.Errorf("%s: IsUniqueViolation(%v) = %v, want %v", c.name, c.err, got, c.want)
+		}
 	}
 }
