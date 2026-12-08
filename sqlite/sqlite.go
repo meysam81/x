@@ -47,11 +47,13 @@
 // driver and about 99% with the pure-Go driver. Start such transactions with
 // WithTxLock("immediate"), or write in one statement.
 //
-// WithTxLock("immediate") differs by driver. On the cgo driver
-// (mattn/go-sqlite3) a read-only transaction also takes the write lock, so a
-// long read transaction starves every writer; on the pure-Go driver
-// (modernc.org/sqlite) it does not. Under immediate, read outside a transaction
-// or keep read transactions short.
+// Under WithTxLock("immediate") every transaction takes the write lock when it
+// begins, so a long transaction that only reads starves every writer (a
+// concurrent writer gets "database is locked" after the busy timeout), on both
+// drivers. The one exception is the pure-Go driver (modernc.org/sqlite) with a
+// transaction opened with sql.TxOptions{ReadOnly: true}, which does not block
+// writers; the cgo driver (mattn/go-sqlite3) takes the lock even then. Under
+// immediate, read outside a transaction or keep read transactions short.
 //
 // ":memory:" lives in one connection. The pool closes a connection idle for
 // 60 s (WithConnMaxIdleTime, in seconds) or older than 600 s
