@@ -1,5 +1,9 @@
 {
   "packages": {
+    "altcha": {
+      "component": "altcha",
+      "release-type": "go"
+    },
     "chimux": {
       "component": "chimux",
       "release-type": "go"
