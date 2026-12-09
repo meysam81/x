@@ -12,9 +12,9 @@
 
 This is not a framework. It is the code I kept copying between services, pulled into one
 repository with defaults I like: for example, [vigil](https://github.com/meysam81/vigil) imports
-`chimux` and `ratelimit`. You are welcome to use any of it, but the APIs follow what my own
-services need, and I change them when they stop fitting. The repository states no stability
-promise, so read the changelog of a package before you upgrade it.
+`chimux` and `ratelimit`. You are welcome to use any of it, but the APIs follow what those
+services need. The repository makes no stability promise, so read the changelog of a package
+before you upgrade it.
 
 ## Packages
 
@@ -82,7 +82,8 @@ go get github.com/meysam81/x/chimux@chimux-v1.15.0
 ```
 
 Releases up to `v1.13.0` were tagged for the repository as a single module, `github.com/meysam81/x`.
-That module still resolves, but it is frozen: new work is only in the per-package modules above.
+That module still resolves, but the repository root no longer has a `go.mod`, so it gets no new
+versions: new work is only in the per-package modules above.
 
 ## Contributing and security
 
