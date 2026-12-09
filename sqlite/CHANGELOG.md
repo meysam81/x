@@ -9,6 +9,17 @@
 - **In-memory databases.** `":memory:"` lives in one connection. The pool closes a connection idle for 60 s (`WithConnMaxIdleTime`, seconds) or older than 600 s (`WithConnMaxLifetime`), and the database goes with it; with `WithConnMaxOpen` above 1 each connection has its own empty database. For an in-memory database set both durations to 0 (unlimited) and keep one connection. `file::memory:?cache=shared` is refused.
 - **Also true after the upgrade:** the default busy timeout is 5 s on both drivers (the pure-Go build used 0), foreign keys stay off unless `WithForeignKeys(true)`, and `file:` paths are refused.
 
+## [1.13.0](https://github.com/meysam81/x/compare/sqlite-v1.12.5...sqlite-v1.13.0) (2026-12-09)
+
+
+### Bug Fixes
+
+* **sqlite:** add a driver-independent unique violation check ([5ec4779](https://github.com/meysam81/x/commit/5ec47794c5be5249ce2b926cd7669173b9f1d178))
+* **sqlite:** apply journal mode to every connection and add foreign keys, busy timeout, synchronous and tx lock options ([552a341](https://github.com/meysam81/x/commit/552a341c6d0939ea9477bac7dfc28edfa21efdc7))
+* **sqlite:** document the WAL conversion, backups, transaction locks and in-memory limits ([c9b064d](https://github.com/meysam81/x/commit/c9b064d427812f40acb1feb2257068899c7ea32b))
+* **sqlite:** keep group-writable files, refuse file: paths, honour every mode and bound the busy timeout ([4e5a425](https://github.com/meysam81/x/commit/4e5a425aa384368e802f1c01a893eaf0e8d0344c))
+* **sqlite:** validate mode, honour read-only opens and clean the path before escaping ([d7aef5e](https://github.com/meysam81/x/commit/d7aef5e384e6c25b79d042acaa3d64683aa97b6a))
+
 ## [1.12.5](https://github.com/meysam81/x/compare/sqlite-v1.12.4...sqlite-v1.12.5) (2026-11-15)
 
 

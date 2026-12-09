@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.13.1](https://github.com/meysam81/x/compare/tracing-v1.13.0...tracing-v1.13.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps-security:** update module go.opentelemetry.io/otel to v1.47.0 [security] ([#100](https://github.com/meysam81/x/issues/100)) ([7fa97b7](https://github.com/meysam81/x/commit/7fa97b7156e114ee8c08e931160ef12dc8cc6c18))
+* **deps-security:** update module go.opentelemetry.io/otel/trace to v1.47.0 [security] ([#119](https://github.com/meysam81/x/issues/119)) ([5e0ac0e](https://github.com/meysam81/x/commit/5e0ac0e43ded9a9226e3648c36e708619e63cebb))
+* **deps-security:** update module golang.org/x/net to v0.62.0 [security] ([#106](https://github.com/meysam81/x/issues/106)) ([65d3a07](https://github.com/meysam81/x/commit/65d3a07260dd16ded6e6829de5a663c6f7f7b26c))
+
 ## [1.13.0](https://github.com/meysam81/x/compare/tracing-v1.12.5...tracing-v1.13.0) (2026-11-15)
 
 
