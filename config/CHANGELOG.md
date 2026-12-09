@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.6](https://github.com/meysam81/x/compare/config-v1.12.5...config-v1.12.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps-security:** update module golang.org/x/sys to v0.44.0 [security] ([#107](https://github.com/meysam81/x/issues/107)) ([ccb621c](https://github.com/meysam81/x/commit/ccb621c3263ffc2c3c473c00f59d7e808e0bf17e))
+
 ## [1.12.5](https://github.com/meysam81/x/compare/config-v1.12.4...config-v1.12.5) (2026-02-24)
 
 

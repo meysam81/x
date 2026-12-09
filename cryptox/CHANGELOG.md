@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.5](https://github.com/meysam81/x/compare/cryptox-v1.12.4...cryptox-v1.12.5) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps-security:** update module golang.org/x/crypto to v0.59.0 [security] ([#117](https://github.com/meysam81/x/issues/117)) ([2016ecb](https://github.com/meysam81/x/commit/2016ecb966dc56d9eab8e38970fe67caefbc666a))
+
 ## [1.12.4](https://github.com/meysam81/x/compare/cryptox-v1.12.3...cryptox-v1.12.4) (2026-02-24)
 
 

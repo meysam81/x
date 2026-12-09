@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.4](https://github.com/meysam81/x/compare/logging-v1.12.3...logging-v1.12.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps-security:** update module golang.org/x/sys to v0.44.0 [security] ([#107](https://github.com/meysam81/x/issues/107)) ([ccb621c](https://github.com/meysam81/x/commit/ccb621c3263ffc2c3c473c00f59d7e808e0bf17e))
+
 ## [1.12.3](https://github.com/meysam81/x/compare/logging-v1.12.2...logging-v1.12.3) (2026-02-24)
 
 

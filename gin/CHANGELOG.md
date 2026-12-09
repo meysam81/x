@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.12.6](https://github.com/meysam81/x/compare/gin-v1.12.5...gin-v1.12.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps-security:** update module github.com/quic-go/quic-go to v0.59.1 [security] ([#99](https://github.com/meysam81/x/issues/99)) ([ae84ff4](https://github.com/meysam81/x/commit/ae84ff4a61b0105c95c412ac2265aaf104f2a2d3))
+* **deps-security:** update module golang.org/x/crypto to v0.59.0 [security] ([#117](https://github.com/meysam81/x/issues/117)) ([2016ecb](https://github.com/meysam81/x/commit/2016ecb966dc56d9eab8e38970fe67caefbc666a))
+* **deps-security:** update module golang.org/x/net to v0.62.0 [security] ([#106](https://github.com/meysam81/x/issues/106)) ([65d3a07](https://github.com/meysam81/x/commit/65d3a07260dd16ded6e6829de5a663c6f7f7b26c))
+
 ## [1.12.5](https://github.com/meysam81/x/compare/gin-v1.12.4...gin-v1.12.5) (2026-02-24)
 
 
