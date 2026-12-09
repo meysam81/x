@@ -3,7 +3,7 @@ module github.com/meysam81/x/sqlite
 go 1.26.0
 
 require (
-	github.com/mattn/go-sqlite3 v1.14.34
+	github.com/mattn/go-sqlite3 v1.14.53
 	modernc.org/sqlite v1.63.0
 )
 
