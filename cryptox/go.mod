@@ -1,6 +1,6 @@
 module github.com/meysam81/x/cryptox
 
-go 1.26.0
+go 1.27.5
 
 require golang.org/x/crypto v0.59.0
 
