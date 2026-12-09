@@ -1,6 +1,6 @@
 module github.com/meysam81/x/ratelimit
 
-go 1.26.0
+go 1.27.5
 
 require github.com/redis/go-redis/v9 v9.24.0
 
