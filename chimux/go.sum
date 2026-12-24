@@ -14,8 +14,8 @@ github.com/mattn/go-colorable v0.1.14 h1:9A9LHSqF/7dyVVX6g0U9cwm9pG3kP9gSzcuIPHP
 github.com/mattn/go-colorable v0.1.14/go.mod h1:6LmQG8QLFO4G5z1gPvYEzlUgJ2wF+stgPZH1UqBm1s8=
 github.com/mattn/go-isatty v0.0.20 h1:xfD0iDuEKnDkl03q4limB+vH+GxLEtL/jb4xVJSWWEY=
 github.com/mattn/go-isatty v0.0.20/go.mod h1:W+V8PltTTMOvKvAeJH7IuucS94S2C6jfK/D7dTCTo3Y=
-github.com/meysam81/x/logging v0.0.0-20260305045513-aabd43ea8fe4 h1:IBp186MbWV46RNUx6Q1hDeGgoT5C7Lj33YBwBDofpkg=
-github.com/meysam81/x/logging v0.0.0-20260305045513-aabd43ea8fe4/go.mod h1:IQhI/oS327Dq2f+4LnTFO8GwmmlaalLCOXCPK7JS5LM=
+github.com/meysam81/x/logging v0.0.0-20261209184833-e273df538f8b h1:IM93dOX299Xb5+QZjUHIYJ+VcG5DpIDeedPottjOyn0=
+github.com/meysam81/x/logging v0.0.0-20261209184833-e273df538f8b/go.mod h1:j9qUB5D8TG7BSPfS7jQ/HtVh5FrCR96Cw3ziR165GbE=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
