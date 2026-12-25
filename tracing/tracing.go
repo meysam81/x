@@ -71,8 +71,7 @@ func NewTracer(ctx context.Context, config *TracingConfig, logger *logging.Logge
 
 	resource, err := resource.Merge(
 		resource.Default(),
-		resource.NewWithAttributes(
-			semconv.SchemaURL,
+		resource.NewSchemaless(
 			semconv.ServiceName(config.ServiceName),
 			semconv.ServiceVersion(config.ServiceVersion),
 			semconv.ServerAddress(serverName),

@@ -10,8 +10,9 @@ import (
 // TestNewTracer guards against regressing the "conflicting Schema URL"
 // bug: tracing.go's own resource.NewWithAttributes call used to pull in
 // semconv v1.34.0 while otel/sdk's resource.Default() used the schema baked
-// into v1.39.0, so resource.Merge failed for every enabled tracer. Both
-// sides now import v1.39.0.
+// into v1.39.0, so resource.Merge failed for every enabled tracer. The
+// service resource is now schemaless, so it merges with whatever schema the
+// SDK default carries.
 func TestNewTracer(t *testing.T) {
 	logger := logging.NewLogger()
 
