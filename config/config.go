@@ -10,7 +10,7 @@ import (
 	"github.com/knadh/koanf/parsers/json"
 	"github.com/knadh/koanf/parsers/yaml"
 	"github.com/knadh/koanf/providers/confmap"
-	"github.com/knadh/koanf/providers/env"
+	"github.com/knadh/koanf/providers/env/v2"
 	"github.com/knadh/koanf/providers/file"
 	"github.com/knadh/koanf/v2"
 )
@@ -141,7 +141,7 @@ func NewConfig(opts ...func(*options)) (*Config, error) {
 		}
 	}
 
-	err := k.Load(env.ProviderWithValue(o.envPrefix, o.delimiter, func(key, value string) (string, interface{}) {
+	err := k.Load(env.Provider(o.delimiter, env.Opt{Prefix: o.envPrefix, TransformFunc: func(key, value string) (string, interface{}) {
 		k := strings.TrimPrefix(key, o.envPrefix)
 		k = strings.ToLower(k)
 		k = strings.ReplaceAll(k, "__", "-")        // BASE__URL => base-url
@@ -152,7 +152,7 @@ func NewConfig(opts ...func(*options)) (*Config, error) {
 		}
 
 		return k, value
-	}), nil)
+	}}), nil)
 
 	if err != nil {
 		return nil, err
