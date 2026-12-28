@@ -1,14 +1,14 @@
 {
-  "altcha": "0.0.0",
+  "altcha": "0.1.0",
   "chimux": "1.15.0",
-  "config": "1.12.5",
-  "cryptox": "1.12.4",
+  "config": "1.12.6",
+  "cryptox": "1.12.5",
   "downloader": "1.12.3",
-  "gin": "1.12.5",
+  "gin": "1.12.6",
   "httputils": "1.12.3",
-  "logging": "1.12.3",
+  "logging": "1.12.4",
   "ratelimit": "1.12.4",
   "smtpclient": "1.12.3",
-  "sqlite": "1.12.5",
-  "tracing": "1.13.0"
+  "sqlite": "1.13.0",
+  "tracing": "1.13.1"
 }
